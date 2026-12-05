@@ -15,7 +15,7 @@ const protect = async (req, res, next) => {
 
   try {
     const decoded = verifyToken(token);
-    const user = await User.findById(decoded.id).select('-password');
+    const user = await User.findById(decoded.id).select('-password').lean();
 
     if (!user) return next(new AppError('المستخدم غير موجود', 401));
     if (!user.isActive) return next(new AppError('تم تعطيل هذا الحساب', 401));

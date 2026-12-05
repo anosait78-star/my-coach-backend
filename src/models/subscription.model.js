@@ -84,6 +84,8 @@ subscriptionSchema.index({ playerId: 1 });
 subscriptionSchema.index({ academyId: 1 });
 subscriptionSchema.index({ academyId: 1, playerId: 1 });
 subscriptionSchema.index({ endDate: 1 });
+// تقرير الحضور والداشبورد يفلتران بالأكاديمية + تاريخ الانتهاء.
+subscriptionSchema.index({ academyId: 1, endDate: -1 });
 subscriptionSchema.index({ type: 1 });
 
 const Subscription = mongoose.model('Subscription', subscriptionSchema);
