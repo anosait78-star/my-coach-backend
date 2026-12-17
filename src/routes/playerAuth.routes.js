@@ -12,10 +12,11 @@ const validate = require('../middleware/validate');
 
 const router = express.Router();
 
-// حد صارم لدخول اللاعب: 10 محاولات / 15 دقيقة / IP.
+// حد دخول اللاعب: 30 محاولة فاشلة / 15 دقيقة / IP (الناجح لا يُحسب).
 const playerLoginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 10,
+  max: 30,
+  skipSuccessfulRequests: true,
   message: { success: false, message: 'تم تجاوز الحد المسموح به من محاولات تسجيل الدخول' },
   standardHeaders: true,
   legacyHeaders: false,

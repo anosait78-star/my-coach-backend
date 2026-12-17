@@ -88,17 +88,19 @@ app.use(cors({
 
 const limiter = rateLimit({
   windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS) || 15 * 60 * 1000,
-  max: parseInt(process.env.RATE_LIMIT_MAX) || 500,
+  max: parseInt(process.env.RATE_LIMIT_MAX) || 2000,
   message: { success: false, message: 'تم تجاوز الحد المسموح به من الطلبات' },
   standardHeaders: true,
   legacyHeaders: false,
 });
 app.use('/api/', limiter);
 
-// Strict limiter for login only — 10 attempts per 15 minutes per IP
+// حد الدخول: 30 محاولة فاشلة / 15 دقيقة / IP. الدخول الناجح لا يُحسب
+// (skipSuccessfulRequests)، لأن موظفي الأكاديمية غالباً على نفس الواي فاي.
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 10,
+  max: 30,
+  skipSuccessfulRequests: true,
   message: { success: false, message: 'تم تجاوز الحد المسموح به من محاولات تسجيل الدخول' },
   standardHeaders: true,
   legacyHeaders: false,
