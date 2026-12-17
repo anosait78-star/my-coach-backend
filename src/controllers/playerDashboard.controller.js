@@ -1,4 +1,5 @@
 const Subscription = require('../models/subscription.model');
+const Academy = require('../models/academy.model');
 const Attendance = require('../models/attendance.model');
 const Evaluation = require('../models/evaluation.model');
 const Notification = require('../models/notification.model');
@@ -30,6 +31,7 @@ const getPlayerDashboard = async (req, res, next) => {
     unreadNotifications,
     conversation,
     latestRenewal,
+    academy,
   ] =
     await Promise.all([
       Subscription.findOne({ playerId }).sort({ endDate: -1 }),
@@ -45,6 +47,10 @@ const getPlayerDashboard = async (req, res, next) => {
       }),
       Conversation.findOne({ academyId, playerId }),
       RenewalRequest.findOne({ playerId }).sort({ created_at: -1 }),
+      // روابط التواصل للأكاديمية — اللاعب لا يملك صلاحية GET /academies/:id.
+      Academy.findById(academyId)
+        .select('websiteUrl facebookUrl tiktokUrl instagramUrl')
+        .lean(),
     ]);
 
   // آخر طلب تجديد — يحدد شكل بانر الاشتراك المنتهي عند اللاعب
@@ -84,6 +90,12 @@ const getPlayerDashboard = async (req, res, next) => {
   return sendSuccess(res, {
     message: 'تم جلب لوحة اللاعب بنجاح',
     data: {
+      academyLinks: {
+        websiteUrl: academy?.websiteUrl || '',
+        facebookUrl: academy?.facebookUrl || '',
+        tiktokUrl: academy?.tiktokUrl || '',
+        instagramUrl: academy?.instagramUrl || '',
+      },
       player: {
         _id: playerId.toString(),
         fullName: player.fullName,
