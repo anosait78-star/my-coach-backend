@@ -182,11 +182,11 @@ const getPlayerOffers = async (req, res) => {
   // تواريخ العرض مخزّنة منتصف ليل UTC؛ "اليوم" بنفس الصيغة يجعل النهاية شاملة.
   const today = new Date(todayFor(req));
   const offers = await Offer.find({
+    // العروض القادمة (لم تبدأ بعد) تظهر أيضاً، والتطبيق يعلّمها "يبدأ يوم ...".
     isActive: true,
-    startDate: { $lte: today },
     endDate: { $gte: today },
     $or: [{ academyIds: { $size: 0 } }, { academyIds: req.player.academyId }],
-  }).sort({ endDate: 1 });
+  }).sort({ startDate: 1, endDate: 1 });
   return sendSuccess(res, {
     data: offers.map((o) => o.toJSON()),
     message: 'تم جلب العروض بنجاح',
