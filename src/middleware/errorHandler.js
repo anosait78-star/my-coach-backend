@@ -1,7 +1,8 @@
 const logger = require('../utils/logger');
 const { sendError } = require('../utils/apiResponse');
+const ErrorLog = require('../models/errorLog.model');
 
-const errorHandler = (err, req, res, next) => {
+const errorHandler = async (err, req, res, next) => {
   let statusCode = err.statusCode || 500;
   let message = err.message || 'حدث خطأ غير متوقع';
 
@@ -46,6 +47,19 @@ const errorHandler = (err, req, res, next) => {
       detail = '';
     }
     logger.error(`${statusCode} - ${message}${detail} - ${req.originalUrl}`);
+    // سجل الأخطاء (لوحة الحساب الرئيسي) — بلا جسم الطلب لتجنّب البيانات الشخصية.
+    await ErrorLog.record({
+      source: 'server',
+      kind: err.name || 'Error',
+      message,
+      stack: err.stack,
+      method: req.method,
+      url: req.originalUrl,
+      statusCode,
+      userId: req.user?._id || req.player?._id || null,
+      userRole: req.user?.role || (req.player ? 'player' : ''),
+      academyId: req.user?.academyId || req.player?.academyId || null,
+    });
     // لا نُسرّب تفاصيل الأخطاء الداخلية للعميل — رسالة عامة فقط.
     message = 'حدث خطأ غير متوقع في الخادم';
   }

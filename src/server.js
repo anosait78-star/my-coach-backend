@@ -42,6 +42,7 @@ const familyRoutes = require('./routes/family.routes');
 const offerRoutes = require('./routes/offer.routes');
 const tournamentRoutes = require('./routes/tournament.routes');
 const accountDeletionRoutes = require('./routes/accountDeletion.routes');
+const errorLogRoutes = require('./routes/errorLog.routes');
 
 const app = express();
 
@@ -83,7 +84,7 @@ app.use(cors({
   origin: allowedOrigin || '*',
   credentials: Boolean(allowedOrigin),
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Logs-Pin'],
 }));
 
 const limiter = rateLimit({
@@ -161,6 +162,9 @@ app.use('/api/v1/tournaments', tournamentRoutes);
 // عام (بلا protect) — صفحة طلب حذف الحساب المطلوبة من Google Play.
 app.use('/delete-account', accountDeletionRoutes.publicRouter);
 app.use('/api/v1/account-deletion-requests', accountDeletionRoutes.adminRouter);
+
+// سجل الأخطاء — الحساب الرئيسي فقط خلف رمز PIN.
+app.use('/api/v1/error-logs', errorLogRoutes);
 
 app.use(notFound);
 app.use(errorHandler);
