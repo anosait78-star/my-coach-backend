@@ -1,6 +1,13 @@
 const mongoose = require('mongoose');
 const logger = require('../utils/logger');
 
+// على Vercel كل نسخة جديدة كانت تراجع كل الفهارس (~40 أمراً) بالتوازي مع أول
+// طلبات المستخدم فتبطّئها. الفهارس تُنشأ مرة واحدة عبر: npm run indexes
+if (process.env.VERCEL) {
+  mongoose.set('autoIndex', false);
+  mongoose.set('autoCreate', false);
+}
+
 // في بيئة serverless (Vercel) قد تُعاد استدعاء هذه الدالة مع كل استدعاء
 // للفانكشن على حاوية دافئة، فنُخزّن الـ Promise ونعيد استخدامه بدل فتح
 // اتصال جديد أو الانتظار من الصفر في كل مرة. عند فشل الاتصال نطرح الخطأ

@@ -6,6 +6,8 @@ const Activity = require('../models/activity.model');
 const Group = require('../models/group.model');
 const { sendSuccess } = require('../utils/apiResponse');
 const AppError = require('../utils/AppError');
+const logger = require('../utils/logger');
+const ErrorLog = require('../models/errorLog.model');
 
 // Helper: build academy match stage
 const buildAcademyMatch = (req) => {
@@ -405,7 +407,63 @@ const getSportStats = async (req, res, next) => {
   });
 };
 
+// يشغّل مجموعة handlers بالتوازي ويجمع `data` من كل منها. قسم يفشل يرجع null
+// (ويُسجَّل) بدل إسقاط اللوحة كلها؛ ولو فشلت كل الأقسام نرمي الخطأ.
+const collectSections = async (req, handlers) => {
+  const run = (handler) => new Promise((resolve, reject) => {
+    const res = {
+      status() { return this; },
+      json(body) { resolve(body.data); return this; },
+    };
+    Promise.resolve(handler(req, res, reject)).catch(reject);
+  });
+
+  const names = Object.keys(handlers);
+  const results = await Promise.allSettled(names.map((n) => run(handlers[n])));
+  if (results.every((r) => r.status === 'rejected')) throw results[0].reason;
+
+  const out = {};
+  for (const [i, r] of results.entries()) {
+    out[names[i]] = r.status === 'fulfilled' ? r.value : null;
+    if (r.status === 'rejected') {
+      logger.error(`dashboard/overview ${names[i]}: ${r.reason?.message}`);
+      if (req.user) {
+        await ErrorLog.record({
+          source: 'server',
+          kind: r.reason?.name || 'Error',
+          message: `[${names[i]}] ${r.reason?.message}`,
+          stack: r.reason?.stack,
+          method: req.method,
+          url: req.originalUrl,
+          statusCode: r.reason?.statusCode || 500,
+          userId: req.user._id,
+          userRole: req.user.role,
+          academyId: req.user.academyId || null,
+        });
+      }
+    }
+  }
+  return out;
+};
+
+// GET /api/v1/dashboard/overview?academyId=
+// طلب واحد بدل 6 متوازية: الستة كانت تجبر Vercel على فتح عدة نسخ باردة معاً
+// فتصل اللوحة إلى 4-7 ثوانٍ بعد فترة سكون.
+const getOverview = async (req, res) => {
+  const data = await collectSections(req, {
+    stats: getDashboardStats,
+    revenueByMonth: getRevenueByMonth,
+    subscriptionsByType: getSubscriptionsByType,
+    playersByBirthYear: getPlayersByBirthYear,
+    evaluationDistribution: getEvaluationDistribution,
+    recentActivities: getRecentActivities,
+  });
+  return sendSuccess(res, { data });
+};
+
 module.exports = {
+  collectSections,
+  getOverview,
   getDashboardStats,
   getRevenueByMonth,
   getSubscriptionsByType,
