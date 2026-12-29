@@ -4,6 +4,8 @@ const Subscription = require('../models/subscription.model');
 const Evaluation = require('../models/evaluation.model');
 const Activity = require('../models/activity.model');
 const Group = require('../models/group.model');
+const Academy = require('../models/academy.model');
+const { buildBranchRevenue } = require('../utils/branchRevenue');
 const { sendSuccess } = require('../utils/apiResponse');
 const AppError = require('../utils/AppError');
 const logger = require('../utils/logger');
@@ -229,6 +231,32 @@ const getRevenueByMonth = async (req, res, next) => {
   }
 
   sendSuccess(res, { data: filled });
+};
+
+// GET /api/v1/dashboard/revenue-by-branch
+// إيراد كل فرع في كل شهر دفعة واحدة — اختيار الشهور يتم في التطبيق بلا طلب جديد.
+// الشهر بتوقيت مصر حتى لا يقع اشتراك أول الليل في الشهر السابق (السيرفر UTC).
+const getRevenueByBranch = async (req, res) => {
+  const match = buildAcademyMatch(req);
+  const [rows, academies] = await Promise.all([
+    Subscription.aggregate([
+      { $match: match },
+      {
+        $group: {
+          _id: {
+            academyId: '$academyId',
+            month: { $dateToString: { date: '$created_at', format: '%Y-%m', timezone: 'Africa/Cairo' } },
+          },
+          revenue: { $sum: '$amount' },
+          count: { $sum: 1 },
+        },
+      },
+    ]),
+    Academy.find(match.academyId ? { _id: match.academyId } : {})
+      .select('name currency isActive')
+      .lean(),
+  ]);
+  sendSuccess(res, { data: { branches: buildBranchRevenue(rows, academies) } });
 };
 
 // GET /api/v1/dashboard/subscriptions-by-type
@@ -466,6 +494,7 @@ module.exports = {
   getOverview,
   getDashboardStats,
   getRevenueByMonth,
+  getRevenueByBranch,
   getSubscriptionsByType,
   getPlayersByBirthYear,
   getEvaluationDistribution,

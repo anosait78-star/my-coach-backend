@@ -6,6 +6,7 @@ const {
   getOverview,
   getDashboardStats,
   getRevenueByMonth,
+  getRevenueByBranch,
   getSubscriptionsByType,
   getPlayersByBirthYear,
   getEvaluationDistribution,
@@ -21,6 +22,7 @@ router.use(requireReportsAccess);
 router.get('/overview', getOverview);
 router.get('/stats', getDashboardStats);
 router.get('/revenue-by-month', getRevenueByMonth);
+router.get('/revenue-by-branch', getRevenueByBranch);
 router.get('/subscriptions-by-type', getSubscriptionsByType);
 router.get('/players-by-birth-year', getPlayersByBirthYear);
 router.get('/evaluation-distribution', getEvaluationDistribution);
