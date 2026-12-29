@@ -47,6 +47,12 @@ const userSchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
+    // تعديل/حذف أيام حضور اللاعبين. يخص دور admin (المشرف) فقط — الحساب
+    // الرئيسي ومدير الفرع يملكانها دائماً. يمنحها الحساب الرئيسي.
+    canEditAttendance: {
+      type: Boolean,
+      default: false,
+    },
   },
   {
     timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },

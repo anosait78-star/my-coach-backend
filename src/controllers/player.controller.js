@@ -18,6 +18,7 @@ const { generateStrongPassword } = require('../utils/generatePassword');
 const { generatePlayerToken } = require('../utils/jwt');
 const { notify } = require('../utils/notificationService');
 const escapeRegex = require('../utils/escapeRegex');
+const { createdRange } = require('../utils/createdRange');
 
 // Normalize an array field coming from multipart/form-data.
 // Accepts: a real array, a JSON-encoded array string, or a comma-separated string.
@@ -59,8 +60,11 @@ const getPlayers = async (req, res, next) => {
   // فلا تظهر في القائمة إطلاقاً (تُراجَع من شاشة طلبات الانضمام).
   const filter = { ...Player.APPROVED_ONLY };
 
-  // Active filter (super_admin can request inactive players)
-  if (req.query.showInactive === 'true' && req.user.role === 'super_admin') {
+  // Active filter (super_admin / academy_admin can request inactive players)
+  if (
+    req.query.showInactive === 'true' &&
+    ['super_admin', 'academy_admin'].includes(req.user.role)
+  ) {
     // no isActive filter — show all
   } else {
     filter.isActive = true;
@@ -118,6 +122,10 @@ const getPlayers = async (req, res, next) => {
       : { $nin: accountPlayerIds };
   }
 
+  // نطاق تاريخ الانضمام (التقارير)
+  const created = createdRange(req.query.createdFrom, req.query.createdTo);
+  if (created) filter.created_at = created;
+
   // Search
   if (req.query.search && req.query.search.trim().length > 0) {
     const searchTerm = req.query.search.trim();
@@ -136,7 +144,8 @@ const getPlayers = async (req, res, next) => {
   }
 
   const [players, total] = await Promise.all([
-    Player.find(filter).sort({ created_at: -1 }).skip(skip).limit(limit),
+    // _id يثبّت الترتيب بين الصفحات عند تساوي created_at.
+    Player.find(filter).sort({ created_at: -1, _id: -1 }).skip(skip).limit(limit),
     Player.countDocuments(filter),
   ]);
 

@@ -1,5 +1,6 @@
 const User = require('../models/user.model');
 const AppError = require('../utils/AppError');
+const { canEditAttendance } = require('../middleware/auth.middleware');
 const { generateToken, generateRefreshToken } = require('../utils/jwt');
 const { sendSuccess } = require('../utils/apiResponse');
 const logger = require('../utils/logger');
@@ -35,6 +36,7 @@ const login = async (req, res, next) => {
       academy_id: user.academyId ? user.academyId._id : null,
       academy_name: user.academyId ? user.academyId.name : null,
       canViewReports: user.canViewReports !== false,
+      canEditAttendance: canEditAttendance(user),
       created_at: user.created_at,
     },
   });
@@ -57,6 +59,7 @@ const getMe = async (req, res, next) => {
       academy_id: user.academyId ? user.academyId._id : null,
       academy_name: user.academyId ? user.academyId.name : null,
       canViewReports: user.canViewReports !== false,
+      canEditAttendance: canEditAttendance(user),
       created_at: user.created_at,
     },
   });
@@ -83,6 +86,7 @@ const updateMe = async (req, res, next) => {
       academy_id: user.academyId ? user.academyId._id : null,
       academy_name: user.academyId ? user.academyId.name : null,
       canViewReports: user.canViewReports !== false,
+      canEditAttendance: canEditAttendance(user),
       created_at: user.created_at,
     },
   });

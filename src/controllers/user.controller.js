@@ -58,10 +58,10 @@ const createUser = async (req, res, next) => {
 
 /**
  * PUT /api/v1/users/:id
- * super_admin only — updates name and/or email
+ * super_admin only — updates name, email and the supervisor's attendance permission
  */
 const updateUser = async (req, res, next) => {
-  const { name, email } = req.body;
+  const { name, email, canEditAttendance } = req.body;
 
   const user = await User.findById(req.params.id);
   if (!user) {
@@ -78,6 +78,11 @@ const updateUser = async (req, res, next) => {
   }
 
   if (name) user.name = name;
+
+  // صلاحية تخص المشرف (admin) فقط؛ باقي الأدوار تملكها أصلاً.
+  if (typeof canEditAttendance === 'boolean' && user.role === 'admin') {
+    user.canEditAttendance = canEditAttendance;
+  }
 
   await user.save();
   await user.populate('academyId', 'name');

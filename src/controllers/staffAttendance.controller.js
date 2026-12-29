@@ -3,6 +3,7 @@ const Staff = require('../models/staff.model');
 const AppError = require('../utils/AppError');
 const { sendSuccess } = require('../utils/apiResponse');
 const { logActivity } = require('../utils/activityLogger');
+const { buildMonthly } = require('../utils/staffMonthly');
 const {
   resolveAcademyScope,
   resolveAcademyScopeAsObjectId,
@@ -164,4 +165,23 @@ const getAttendanceReport = async (req, res, next) => {
   return sendSuccess(res, { data: report, message: 'تم جلب تقرير الحضور بنجاح' });
 };
 
-module.exports = { markAttendance, scanAttendance, getAttendanceHistory, getAttendanceReport };
+// ─── GET /staff-attendance/monthly?year=YYYY ─────────────────────────────────
+// سنة كاملة: كل موظف × كل شهر، مع تفاصيل الأيام (وقت الحضور والانصراف والمدة).
+const getMonthlyReport = async (req, res) => {
+  const { year } = req.query;
+  const academyId = resolveAcademyScope(req);
+  const [staffList, records] = await Promise.all([
+    Staff.find({ academyId }).select('fullName position isActive').sort({ fullName: 1 }).lean(),
+    StaffAttendance.find({ academyId, date: { $gte: `${year}-01-01`, $lte: `${year}-12-31` } })
+      .select('staffId date status checkIn checkOut notes')
+      .lean(),
+  ]);
+  return sendSuccess(res, {
+    data: { year: Number(year), staff: buildMonthly(staffList, records) },
+    message: 'تم جلب تقرير الحضور الشهري بنجاح',
+  });
+};
+
+module.exports = {
+  markAttendance, scanAttendance, getAttendanceHistory, getAttendanceReport, getMonthlyReport,
+};

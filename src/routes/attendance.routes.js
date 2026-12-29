@@ -7,9 +7,11 @@ const {
   searchAttendancePlayers,
   getPlayerAttendanceSummary,
   getPlayerAttendanceCalendar,
+  addAttendanceDay,
+  updateAttendance,
   deleteAttendance,
 } = require('../controllers/attendance.controller');
-const { protect, restrictTo } = require('../middleware/auth.middleware');
+const { protect, requireAttendanceEdit } = require('../middleware/auth.middleware');
 const validate = require('../middleware/validate');
 
 const router = express.Router();
@@ -38,6 +40,17 @@ const recordValidators = [
     .isIn(['pay_later', 'makeup', 'free']).withMessage('نوع الحضور غير صحيح'),
 ];
 
+// تعديل يوم أو تحويل غياب إلى حضور.
+const dayFields = (required) => {
+  const rule = (name) => (required.includes(name) ? body(name) : body(name).optional());
+  return [
+    rule('date').matches(/^\d{4}-\d{2}-\d{2}$/).withMessage('صيغة التاريخ غير صحيحة'),
+    rule('time').matches(/^([01]\d|2[0-3]):[0-5]\d$/).withMessage('صيغة الوقت غير صحيحة'),
+    body('kind').optional()
+      .isIn(['regular', 'pay_later', 'makeup', 'free']).withMessage('نوع الحضور غير صحيح'),
+  ];
+};
+
 const idParam = (name) => [param(name).isMongoId().withMessage('المعرّف غير صحيح')];
 
 // ─── Routes ──────────────────────────────────────────────────────────────────
@@ -61,10 +74,22 @@ router.get('/', getAttendance);
 // POST /attendance
 router.post('/', recordValidators, validate, recordAttendance);
 
-// DELETE /attendance/:id — حذف سجل حضور (الإدارة فقط)
+// POST /attendance/day — تسجيل حضور ليوم سابق (تحويل غياب إلى حضور)
+router.post(
+  '/day',
+  requireAttendanceEdit,
+  [body('playerId').isMongoId().withMessage('معرّف اللاعب غير صحيح'), ...dayFields(['date', 'time'])],
+  validate,
+  addAttendanceDay
+);
+
+// PATCH /attendance/:id — تعديل التاريخ/الوقت/النوع
+router.patch('/:id', requireAttendanceEdit, idParam('id'), dayFields([]), validate, updateAttendance);
+
+// DELETE /attendance/:id — حذف سجل حضور (الإدارة، والمشرف بصلاحية)
 router.delete(
   '/:id',
-  restrictTo('super_admin', 'academy_admin', 'admin'),
+  requireAttendanceEdit,
   idParam('id'),
   validate,
   deleteAttendance

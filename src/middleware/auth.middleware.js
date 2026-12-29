@@ -46,4 +46,19 @@ const requireReportsAccess = (req, res, next) => {
   next();
 };
 
-module.exports = { protect, restrictTo, requireReportsAccess };
+// تعديل/حذف أيام الحضور: الحساب الرئيسي ومدير الفرع دائماً، والمشرف (admin)
+// فقط لو مُنح الصلاحية.
+const canEditAttendance = (user) =>
+  ['super_admin', 'academy_admin'].includes(user?.role) ||
+  (user?.role === 'admin' && user.canEditAttendance === true);
+
+const requireAttendanceEdit = (req, res, next) => {
+  if (!canEditAttendance(req.user)) {
+    return next(new AppError('ليس لديك صلاحية تعديل أو حذف الحضور', 403));
+  }
+  next();
+};
+
+module.exports = {
+  protect, restrictTo, requireReportsAccess, canEditAttendance, requireAttendanceEdit,
+};

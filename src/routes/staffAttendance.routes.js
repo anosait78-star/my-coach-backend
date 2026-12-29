@@ -5,6 +5,7 @@ const {
   scanAttendance,
   getAttendanceHistory,
   getAttendanceReport,
+  getMonthlyReport,
 } = require('../controllers/staffAttendance.controller');
 const { protect, restrictTo } = require('../middleware/auth.middleware');
 const validate = require('../middleware/validate');
@@ -29,6 +30,14 @@ const reportValidators = [
 
 // GET /staff-attendance/report — must be before any /:id-style route
 router.get('/report', reportValidators, validate, getAttendanceReport);
+
+// GET /staff-attendance/monthly?year=2026
+router.get(
+  '/monthly',
+  [query('year').matches(/^20\d{2}$/).withMessage('السنة غير صحيحة')],
+  validate,
+  getMonthlyReport
+);
 
 router.get('/', getAttendanceHistory);
 router.post('/', markValidators, validate, markAttendance);

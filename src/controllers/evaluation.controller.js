@@ -216,19 +216,26 @@ const getEvaluationsByAcademy = async (req, res, next) => {
   if (req.query.endDate) dateFilter.$lte = new Date(req.query.endDate);
 
   const query = { academyId };
-  if (Object.keys(dateFilter).length) query.created_at = dateFilter;
+  if (Object.keys(dateFilter).length) query.evaluationDate = dateFilter;
 
   const [evaluations, total] = await Promise.all([
     Evaluation.find(query)
       .populate('playerId', 'fullName playerCode')
-      .sort({ created_at: -1 })
+      .sort({ created_at: -1, _id: -1 })
       .skip(skip)
       .limit(limit),
     Evaluation.countDocuments(query),
   ]);
 
+  // toJSON يحوّل playerId المُعبَّأ إلى "[object Object]"؛ نرجع المعرّف والاسم صراحةً.
+  const data = evaluations.map((e) => ({
+    ...e.toJSON(),
+    playerId: (e.playerId?._id || e.playerId || '').toString(),
+    playerName: e.playerId?.fullName || '',
+  }));
+
   return sendPaginated(res, {
-    data: evaluations,
+    data,
     total,
     page,
     limit,

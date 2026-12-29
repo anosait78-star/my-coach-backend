@@ -7,6 +7,7 @@ const { sendSuccess } = require('../utils/apiResponse');
 const logger = require('../utils/logger');
 const { logActivity } = require('../utils/activityLogger');
 const { notify } = require('../utils/notificationService');
+const { canEditAttendance } = require('../middleware/auth.middleware');
 const escapeRegex = require('../utils/escapeRegex');
 
 // أسماء أيام الأسبوع العربية مرتبطة بـ Date.getDay() (0 = الأحد ... 6 = السبت)
@@ -242,6 +243,11 @@ const recordAttendance = async (req, res, next) => {
 
   const date = (localDate && DATE_RE.test(localDate)) ? localDate : serverDateStr();
   const time = (localTime && /^\d{2}:\d{2}$/.test(localTime)) ? localTime : serverTimeStr();
+
+  // المسح لليوم الحالي؛ تسجيل يوم آخر يحتاج صلاحية تعديل الحضور.
+  if (!canEditAttendance(req.user) && (date < utcDay(-1) || date > utcDay(1))) {
+    return next(new AppError('تاريخ الجهاز غير صحيح. اضبط التاريخ ثم حاول مرة أخرى', 403));
+  }
 
   // 3) آخر اشتراك
   const latest = await latestSubscriptionOf(player._id);
@@ -644,6 +650,140 @@ const getPlayerAttendanceCalendar = async (req, res, next) => {
   });
 };
 
+// ─── تعديل الأيام (requireAttendanceEdit) ─────────────────────────────────────
+const isRealDate = (str) => {
+  if (!DATE_RE.test(str || '')) return false;
+  const d = new Date(`${str}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === str;
+};
+
+// يوم الجهاز قد يسبق السيرفر (UTC) أو يتأخر عنه بيوم على الأكثر.
+const utcDay = (offset) => new Date(Date.now() + offset * DAY_MS).toISOString().slice(0, 10);
+
+const assertEditableDate = (req, date) => {
+  if (!isRealDate(date)) throw new AppError('التاريخ غير صحيح', 400);
+  const max = utcDay(1);
+  const today = req.body?.localDate ? todayFor(req) : max;
+  if (date > (today < max ? today : max)) throw new AppError('لا يمكن تسجيل حضور في يوم لم يأتِ بعد', 400);
+};
+
+const wallClock = (date, time) => new Date(`${date}T${time}:00Z`).getTime();
+
+// التعويض يُحتسب لآخر اشتراك انتهى حتى يوم الحضور (كما في المسح).
+const makeupSubscriptionFor = async (playerId, date) => {
+  const sub = await Subscription.findOne({
+    playerId, endDate: { $lte: new Date(`${date}T00:00:00Z`) },
+  }).sort({ endDate: -1 }).select('_id');
+  if (!sub) throw new AppError('لا يوجد اشتراك سابق لتعويض الغياب فيه', 400);
+  return sub._id;
+};
+
+// الحضور العادي لا يُحتسب إلا داخل اشتراك (countsFor)، فنمنعه خارجه بدل أن
+// يُسجَّل يوم لا يظهر في أي اشتراك. يرجع subscriptionId المناسب للنوع.
+const linkForKind = async (kind, playerId, date) => {
+  if (kind === 'makeup') return makeupSubscriptionFor(playerId, date);
+  if (kind === 'regular') {
+    const day = new Date(`${date}T00:00:00Z`);
+    const covered = await Subscription.exists({
+      playerId,
+      startDate: { $lt: new Date(day.getTime() + DAY_MS) },
+      endDate: { $gte: day },
+    });
+    if (!covered) {
+      throw new AppError(
+        'لا يوجد اشتراك يغطي هذا اليوم. اختر "دفع لاحقاً" أو "تعويض غياب" أو "حصة مجانية"', 400
+      );
+    }
+  }
+  return null;
+};
+
+const DUPLICATE_DAY = 'اللاعب مسجّل له حضور في هذا اليوم بالفعل';
+
+// ─── POST /attendance/day ────────────────────────────────────────────────────
+const addAttendanceDay = async (req, res, next) => {
+  const { playerId, date, time } = req.body;
+  const kind = req.body.kind || 'regular';
+
+  const player = await Player.findById(playerId);
+  if (!player) return next(new AppError('اللاعب غير موجود', 404));
+  assertPlayerScope(req, player, 'ليس لديك صلاحية لتسجيل حضور هذا اللاعب');
+  if (['pending', 'rejected'].includes(player.registrationStatus)) {
+    return next(new AppError('لم تتم الموافقة على طلب انضمام هذا اللاعب بعد', 403));
+  }
+  assertEditableDate(req, date);
+
+  let record;
+  try {
+    record = await Attendance.create({
+      playerId: player._id,
+      academyId: player.academyId,
+      sport: player.sport,
+      date,
+      time,
+      // للترتيب داخل السجل فقط؛ توقيت مصر تقريباً (UTC+2).
+      timestamp: new Date(wallClock(date, time) - 2 * 60 * 60 * 1000),
+      kind,
+      subscriptionId: await linkForKind(kind, player._id, date),
+    });
+  } catch (err) {
+    if (err && err.code === 11000) return next(new AppError(DUPLICATE_DAY, 409));
+    return next(err);
+  }
+
+  logActivity(req, {
+    actionType: 'RECORD_ATTENDANCE', entityType: 'ATTENDANCE',
+    entityId: record._id, entityName: `${player.fullName} (${date})`, academyId: player.academyId,
+  });
+  return sendSuccess(res, { data: record, message: 'تم تسجيل الحضور بنجاح', statusCode: 201 });
+};
+
+// ─── PATCH /attendance/:id ───────────────────────────────────────────────────
+const updateAttendance = async (req, res, next) => {
+  const record = await Attendance.findById(req.params.id);
+  if (!record) return next(new AppError('سجل الحضور غير موجود', 404));
+  if (
+    req.user.role !== 'super_admin' &&
+    record.academyId.toString() !== req.user.academyId?.toString()
+  ) {
+    return next(new AppError('ليس لديك صلاحية لتعديل هذا السجل', 403));
+  }
+
+  const before = { date: record.date, time: record.time };
+  const date = req.body.date || record.date;
+  const time = req.body.time || record.time;
+  const kind = req.body.kind || kindOf(record);
+  if (date !== before.date) assertEditableDate(req, date);
+
+  // تغيير الوقت وحده لا يمس الاحتساب.
+  if (kind !== kindOf(record) || date !== before.date) {
+    record.subscriptionId = await linkForKind(kind, record.playerId, date);
+    record.kind = kind;
+  }
+  // الطابع الزمني يتحرك بنفس فرق التاريخ/الوقت، فيبقى ترتيب السجل صحيحاً.
+  const shift = wallClock(date, time) - wallClock(before.date, before.time);
+  if (shift && record.timestamp) record.timestamp = new Date(record.timestamp.getTime() + shift);
+  record.date = date;
+  record.time = time;
+
+  try {
+    await record.save();
+  } catch (err) {
+    if (err && err.code === 11000) return next(new AppError(DUPLICATE_DAY, 409));
+    return next(err);
+  }
+
+  const player = await Player.findById(record.playerId).select('fullName');
+  logger.info(`Attendance updated: ${record._id} (${before.date} ${before.time} → ${date} ${time})`);
+  logActivity(req, {
+    actionType: 'UPDATE_ATTENDANCE', entityType: 'ATTENDANCE',
+    entityId: record._id,
+    entityName: `${player?.fullName || ''} (${before.date} ← ${date})`,
+    academyId: record.academyId,
+  });
+  return sendSuccess(res, { data: record, message: 'تم تعديل الحضور بنجاح' });
+};
+
 // ─── DELETE /attendance/:id ──────────────────────────────────────────────────
 const deleteAttendance = async (req, res, next) => {
   const record = await Attendance.findById(req.params.id).populate('playerId', 'fullName');
@@ -673,6 +813,8 @@ module.exports = {
   searchAttendancePlayers,
   getPlayerAttendanceSummary,
   getPlayerAttendanceCalendar,
+  addAttendanceDay,
+  updateAttendance,
   deleteAttendance,
   // مُصدَّرة لبوابة اللاعب (عدد الحضور على أساس الاشتراك).
   subscriptionStats,

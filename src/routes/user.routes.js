@@ -44,6 +44,9 @@ const updateUserValidators = [
     .optional()
     .isEmail().withMessage('صيغة البريد الإلكتروني غير صحيحة')
     .normalizeEmail(),
+  body('canEditAttendance')
+    .optional()
+    .isBoolean({ strict: true }).withMessage('قيمة صلاحية الحضور غير صحيحة'),
 ];
 
 const mongoIdParam = (paramName) =>

@@ -3,6 +3,7 @@ const Player = require('../models/player.model');
 const AppError = require('../utils/AppError');
 const { sendSuccess, sendPaginated } = require('../utils/apiResponse');
 const logger = require('../utils/logger');
+const { createdRange } = require('../utils/createdRange');
 const { logActivity } = require('../utils/activityLogger');
 const { notify } = require('../utils/notificationService');
 
@@ -226,10 +227,15 @@ const getSubscriptionsByAcademy = async (req, res, next) => {
     filter.playerId = req.query.playerId;
   }
 
+  // نطاق تاريخ التسجيل (التقارير)
+  const created = createdRange(req.query.createdFrom, req.query.createdTo);
+  if (created) filter.created_at = created;
+
   const [subscriptions, total] = await Promise.all([
     Subscription.find(filter)
       .populate('playerId', 'fullName playerCode parentPhone image_url')
-      .sort({ created_at: -1 })
+      // _id يثبّت الترتيب بين الصفحات عند تساوي created_at.
+      .sort({ created_at: -1, _id: -1 })
       .skip(skip)
       .limit(limit),
     Subscription.countDocuments(filter),
