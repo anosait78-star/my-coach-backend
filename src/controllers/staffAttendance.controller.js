@@ -3,7 +3,7 @@ const Staff = require('../models/staff.model');
 const AppError = require('../utils/AppError');
 const { sendSuccess } = require('../utils/apiResponse');
 const { logActivity } = require('../utils/activityLogger');
-const { buildMonthly } = require('../utils/staffMonthly');
+const { buildMonthly, workedMinutes } = require('../utils/staffMonthly');
 const {
   resolveAcademyScope,
   resolveAcademyScopeAsObjectId,
@@ -48,6 +48,9 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^\d{2}:\d{2}$/;
 const pad2 = (n) => String(n).padStart(2, '0');
 
+// مسح مكرر بعد الحضور مباشرة ليس انصرافاً.
+const MIN_MINUTES_BEFORE_CHECKOUT = 15;
+
 const scanAttendance = async (req, res, next) => {
   const raw = String(req.body.code || '').trim();
   const staffId = raw.toUpperCase().startsWith('STAFF:') ? raw.slice(6).trim() : raw;
@@ -81,6 +84,14 @@ const scanAttendance = async (req, res, next) => {
       { upsert: true, new: true, runValidators: true }
     );
   } else if (!record.checkOut) {
+    // null = وقت الانصراف قبل الحضور (ساعة جهاز مختلفة) — مرفوض أيضاً.
+    const worked = workedMinutes({ checkIn: record.checkIn, checkOut: time });
+    if (worked === null || worked < MIN_MINUTES_BEFORE_CHECKOUT) {
+      return next(new AppError(
+        `تم تسجيل حضور ${staff.fullName} بالفعل الساعة ${record.checkIn}. يمكن تسجيل الانصراف بعد ${MIN_MINUTES_BEFORE_CHECKOUT} دقيقة من الحضور`,
+        409
+      ));
+    }
     action = 'check_out';
     record.checkOut = time;
     record.markedBy = req.user._id;
